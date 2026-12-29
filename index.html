@@ -255,6 +255,11 @@
     border: 1px solid rgba(41, 242, 255, .32);
   }
   .mode-badge.touch { color: #ffd0f5; background: rgba(255, 43, 214, .12); border-color: rgba(255, 43, 214, .36); }
+  .ai-chip { margin-top: 3px; }
+  .ai-chip.loading { color: #dfe6ff; background: rgba(120, 140, 255, .14); border-color: rgba(120, 140, 255, .36); animation: aiChipPulse .9s ease-in-out infinite alternate; }
+  .ai-chip.on { color: #c9ffe6; background: rgba(52, 255, 170, .13); border-color: rgba(52, 255, 170, .45); text-shadow: 0 0 8px rgba(52, 255, 170, .35); }
+  .ai-chip.off { color: #ffe6a8; background: rgba(255, 210, 63, .11); border-color: rgba(255, 210, 63, .36); }
+  @keyframes aiChipPulse { from { opacity: .55; } to { opacity: 1; } }
 
   .hud-right { display: flex; align-items: center; gap: 6px; flex: 0 0 auto; }
   .chip {
@@ -774,7 +779,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    #bgfx span, #bgfx::after, .brand-emoji, .record-badge { animation: none; }
+    #bgfx span, #bgfx::after, .brand-emoji, .record-badge, .ai-chip { animation: none; }
   }
 </style>
 </head>
@@ -798,6 +803,7 @@
       <div class="time-row"><strong id="timer">60</strong><span>초</span></div>
       <div class="time-bar"><i id="time-fill"></i></div>
       <div id="mode-badge" class="mode-badge">📷 카메라 모션</div>
+      <div id="ai-chip" class="mode-badge ai-chip" hidden>AI 로딩중...</div>
     </div>
     <div class="hud-right">
       <button id="btn-sens" class="chip" type="button" aria-label="모션 감도 바꾸기">감도 <b id="sens-label">보통</b></button>
@@ -1021,6 +1027,36 @@
 
   var SPAWN_GRACE = 0.18;     // s after a target appears before motion can hit it
   var PUNCH_COOLDOWN = 0.12;  // s between motion hits (anti multi-hit flutter)
+
+  /* AI pose tracking (MediaPipe Pose Landmarker Lite, on-device).
+     Model is lazy-loaded after the camera starts; any failure (CDN, offline,
+     WASM/WebGL, inference error, or no pose for > 1.5s) falls back seamlessly
+     to the ROI pixel-diff engine (08ef531). */
+  var AI_CDN_VERSION = '0.10.14';
+  var AI_CDN_BASE = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@' + AI_CDN_VERSION;
+  var AI_BUNDLE_URL = AI_CDN_BASE + '/vision_bundle.mjs';
+  var AI_WASM_URL = AI_CDN_BASE + '/wasm';
+  var AI_MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task';
+  var AI_LOAD_TIMEOUT_MS = 15000;
+  var AI_INFER_INTERVAL_MS = 55;   // ~18 Hz async loop, decoupled from the rAF render loop
+  var AI_LOST_MS = 1500;           // no pose detected > 1.5s -> seamlessly back to ROI pixel-diff
+  var AI_EMA_ALPHA = 0.5;          // wrist cursor / velocity EMA smoothing
+  var AI_BOX_ALPHA = 0.25;         // shoulder anchor / width EMA smoothing
+  var AI_PUNCH_SPEED = 1.15;       // wrist speed threshold (shoulder-widths / s, smoothed)
+  var AI_RELEASE_SPEED = 0.45;     // below this the hand re-arms for the next punch
+  var AI_EXTEND_REACH = 1.0;       // wrist→shoulder distance / shoulderW -> EXTENDED
+  var AI_IDLE_REACH = 0.75;
+  var AI_PUNCH_REACH = 0.85;       // min reach to accept a fast wrist as a punch
+  var AI_Z_EXTEND = 0.35;          // wrist closer to camera than shoulder (in shoulderW) -> EXTENDED
+  var AI_Z_IDLE = 0.15;
+  var AI_PUNCH_MAX = 0.28;         // s in PUNCHING state before settling
+  var AI_PUNCH_COOLDOWN = 0.16;    // s per-hand re-trigger guard
+  var AI_HIT_PAD = 1.05;           // hit radius multiplier of the target pad radius
+  var AI_BOX_HALF_W = 1.5;         // dynamic punch box half-width × shoulderW
+  var AI_BOX_HALF_H = 0.62;        // dynamic punch box half-height × shoulderW
+  var AI_BOX_MIN_HALF_W = 1.75;    // min half-width × target radius
+  var AI_BOX_MIN_HALF_H = 0.95;    // min half-height × target radius
+  var AI_BOX_RANGE_MUL = { sofa: 1.0, mid: 1.18, wide: 1.4 };
 
   var PAL = {
     cyan:    [47, 240, 255],
@@ -1256,6 +1292,8 @@
 
   // Free random area (px) for the current range preset: shifted by the height
   // setting, kept below the HUD, above the bottom safe area, and r+8 inside the edges.
+  // When AI pose tracking is active, the box instead follows the player's
+  // shoulder midpoint / shoulder width (see aiDynamicBox).
   function spawnBounds() {
     var r = targetRadius();
     var rg = RANGES[rangeKey];
@@ -1264,6 +1302,8 @@
     var hudBottom = (state !== 'start' && rect.height > 0) ? rect.bottom : (cssPxVar('--sat-top') + 64);
     var safeBottom = cssPxVar('--sat-bottom');
     var pad = r + 8;
+    var aiB = aiDynamicBox(r, hudBottom, safeBottom, shift);
+    if (aiB) return aiB;
     var xLo = Math.max(W * rg.rect[0], pad);
     var xHi = Math.min(W * rg.rect[1], W - pad);
     var yLo = Math.max(H * rg.rect[2] + shift, hudBottom + 12 + r, pad);
@@ -1293,6 +1333,8 @@
   function guideBoxes() {
     var rg = RANGES[rangeKey];
     if (!rg.guide) return [];
+    var dyn = aiGuideBoxes();
+    if (dyn) return dyn;
     var shift = heightShiftPx();
     var y0 = H * rg.rect[2] + shift;
     var y1 = H * rg.rect[3] + shift;
@@ -1669,6 +1711,7 @@
     $('btn-pause').disabled = s !== 'playing';
     app.classList.toggle('touch-live', s === 'playing' && mode === 'touch');
     syncCamAdjustUI();
+    refreshAiChip();
   }
 
   function hideScreens() {
@@ -1744,7 +1787,10 @@
     try { video.pause(); } catch (e) {}
     try { video.srcObject = null; } catch (e) {}
     hasPrev = false;
+    stopAiLoop();
+    if (ai.active) ai.active = false;
     app.classList.remove('camera-on');
+    refreshAiChip();
   }
 
   function waitVideoReady(v, timeout) {
@@ -1851,6 +1897,15 @@
     mode = m;
     if (mode === 'touch') stopStream();
 
+    // AI tracking: reset per-round pose state; lazy-load the model on camera start.
+    resetAiRound();
+    if (mode === 'camera') {
+      ensureAi();
+      if (ai.landmarker) ensureAiLoop();
+    } else {
+      stopAiLoop();
+    }
+
     score = 0; combo = 0; maxCombo = 0;
     hits = 0; bombHits = 0; bombSpawned = 0; bombAvoided = 0; misses = 0;
     elapsed = 0; timeLeft = roundSeconds;
@@ -1885,6 +1940,7 @@
 
   function updateCountdown(dt) {
     countdownT += dt;
+    tickAiFreshness(perfNow());
     var stepDur = 0.72;
     var step = Math.floor(countdownT / stepDur);
     if (step !== countdownStep) {
@@ -2218,6 +2274,476 @@
   }
 
   /* =========================================================
+     AI pose tracking — MediaPipe Pose Landmarker Lite (on-device)
+     Landmarks stay on the device; nothing is uploaded. Loaded lazily
+     after the camera starts, inference runs in its own throttled
+     async loop (never inside the rAF render loop). Any failure falls
+     back to the ROI pixel-diff engine above without user action.
+     ========================================================= */
+  function perfNow() { return (window.performance && performance.now) ? performance.now() : Date.now(); }
+  function sleepMs(ms) { return new Promise(function (resolve) { setTimeout(resolve, ms); }); }
+
+  function makeHand(side) {
+    return {
+      side: side, has: false, x: 0, y: 0, px: 0, py: 0, vx: 0, vy: 0,
+      speed: 0, speedRel: 0, reach: 0, zExt: 0,
+      state: 'idle', armed: true, coolUntil: 0, punchAt: 0, lastAt: 0
+    };
+  }
+
+  var ai = {
+    phase: 'idle',          // idle | loading | ready | failed
+    loading: null,
+    landmarker: null,
+    delegate: null,
+    lastError: null,
+    frames: 0,
+    poseFrames: 0,
+    inferErrors: 0,
+    lastPoseAt: 0,
+    lastInferAt: 0,
+    lastInferMs: 0,
+    lastDetectTs: 0,
+    lastVideoTime: -1,
+    active: false,
+    loopRunning: false,
+    loopToken: 0,
+    sample: null,           // smoothed raw-normalized shoulders { lsx, lsy, rsx, rsy, at }
+    pose: null,             // latest 33 landmarks
+    hands: [makeHand('left'), makeHand('right')]
+  };
+
+  function resetAiRound() {
+    ai.active = false;
+    ai.lastPoseAt = 0;
+    ai.lastInferAt = 0;
+    ai.lastDetectTs = 0;
+    ai.lastVideoTime = -1;
+    ai.inferErrors = 0;
+    ai.sample = null;
+    ai.pose = null;
+    ai.hands = [makeHand('left'), makeHand('right')];
+  }
+
+  // Compact status chip: AI 추적 ON / 기본 ROI 모드 / AI 로딩중...
+  var lastAiChipKey = '';
+  function refreshAiChip() {
+    var chip = $('ai-chip');
+    if (!chip) return;
+    var inRound = state === 'countdown' || state === 'playing' || state === 'paused' || state === 'timeup';
+    var hide = !(mode === 'camera' && inRound);
+    var txt = '', cls = 'hidden';
+    if (!hide) {
+      if (ai.active) { txt = 'AI 추적 ON'; cls = 'on'; }
+      else if (ai.phase === 'ready' || ai.phase === 'failed') { txt = '기본 ROI 모드'; cls = 'off'; }
+      else { txt = 'AI 로딩중...'; cls = 'loading'; }
+    }
+    var key = hide ? 'hidden' : (cls + '|' + txt);
+    if (key === lastAiChipKey) return;
+    lastAiChipKey = key;
+    chip.hidden = hide;
+    if (!hide) {
+      if (chip.textContent !== txt) chip.textContent = txt;
+      chip.className = 'mode-badge ai-chip ' + cls;
+      chip.setAttribute('data-ai', cls);
+    }
+  }
+
+  // Raw-video normalized landmark (0..1) -> screen px, using the same
+  // rotate-then-mirror + object-fit: cover transform as the <video> preview.
+  function landmarkToScreen(lm) {
+    var vw = video.videoWidth || 640;
+    var vh = video.videoHeight || 480;
+    var swap = camSwap();
+    var VW = swap ? vh : vw;      // oriented frame dimensions
+    var VH = swap ? vw : vh;
+    var scale = Math.max(W / VW, H / VH);
+    var u = (lm.x - 0.5) * vw;    // centered raw-video pixels, before rotation
+    var v = (lm.y - 0.5) * vh;
+    var rx = u, ry = v;
+    if (camRot) {
+      var th = camRot * Math.PI / 180;
+      var c = Math.cos(th), s = Math.sin(th);
+      rx = u * c - v * s;
+      ry = u * s + v * c;
+    }
+    if (camMirror) rx = -rx;      // CSS order: rotate first, then scaleX(-1)
+    return { x: W / 2 + rx * scale, y: H / 2 + ry * scale };
+  }
+
+  function aiBoxActive() {
+    return mode === 'camera' && ai.active && !!ai.sample &&
+      (perfNow() - ai.sample.at) <= AI_LOST_MS;
+  }
+
+  // Shoulder anchor mapped to the current screen (mirror / rotate / resize aware).
+  function aiShoulderAnchor() {
+    if (!aiBoxActive()) return null;
+    var s = ai.sample;
+    var lsS = landmarkToScreen({ x: s.lsx, y: s.lsy });
+    var rsS = landmarkToScreen({ x: s.rsx, y: s.rsy });
+    var mx = (lsS.x + rsS.x) / 2;
+    var my = (lsS.y + rsS.y) / 2;
+    var sw = Math.hypot(lsS.x - rsS.x, lsS.y - rsS.y);
+    if (!isFinite(sw) || sw < 8) return null;
+    return { mx: mx, my: my, sw: sw };
+  }
+
+  // Dynamic reachable punch box framing the player: shoulder midpoint + shoulderW,
+  // scaled by the range preset and shifted by the height setting.
+  function aiDynamicBox(r, hudBottom, safeBottom, shift) {
+    var a = aiShoulderAnchor();
+    if (!a) return null;
+    var mul = AI_BOX_RANGE_MUL[rangeKey] || 1;
+    var halfW = clamp(a.sw * AI_BOX_HALF_W * mul, r * AI_BOX_MIN_HALF_W, W * 0.46);
+    var halfH = clamp(a.sw * AI_BOX_HALF_H * mul, r * AI_BOX_MIN_HALF_H, H * 0.32);
+    var cx = a.mx;
+    var cy = a.my + shift;
+    var pad = r + 8;
+    var xLo = Math.max(cx - halfW, pad);
+    var xHi = Math.min(cx + halfW, W - pad);
+    var yLo = Math.max(cy - halfH, hudBottom + 12 + r, pad);
+    var yHi = Math.min(cy + halfH, H - safeBottom - 12 - r);
+    if (xHi < xLo) xHi = xLo;
+    if (yHi < yLo) yHi = yLo;
+    return { xLo: xLo, xHi: xHi, yLo: yLo, yHi: yHi, cx: cx, cy: cy, sw: a.sw, halfW: halfW, halfH: halfH, dynamic: true };
+  }
+
+  // Left/right hand guide zones follow the dynamic box while AI tracking is active.
+  function aiGuideBoxes() {
+    var rg = RANGES[rangeKey];
+    if (!rg.guide || !aiBoxActive()) return null;
+    var box = spawnBounds();
+    if (!box || !box.dynamic) return null;
+    var gap = Math.min(box.sw * 0.16, (box.xHi - box.xLo) * 0.12);
+    if (gap < 6) gap = 6;
+    var lx1 = Math.max(box.xLo, box.cx - gap);
+    var rx0 = Math.min(box.xHi, box.cx + gap);
+    return [
+      { label: '왼손', x0: box.xLo, x1: lx1, y0: box.yLo, y1: box.yHi },
+      { label: '오른손', x0: rx0, x1: box.xHi, y0: box.yLo, y1: box.yHi }
+    ];
+  }
+
+  function withTimeout(promise, ms, label) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        var e = new Error((label || 'task') + ' timeout ' + ms + 'ms');
+        e.name = 'AiTimeout';
+        reject(e);
+      }, ms);
+      Promise.resolve(promise).then(function (v) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        resolve(v);
+      }, function (err) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
+  function failAi(reason) {
+    ai.lastError = String(reason || ai.lastError || 'failed');
+    ai.phase = 'failed';
+    ai.active = false;
+    ai.inferErrors = 0;
+    try { if (ai.landmarker && ai.landmarker.close) ai.landmarker.close(); } catch (e) {}
+    ai.landmarker = null;
+    stopAiLoop();
+    refreshAiChip();
+  }
+
+  async function createAiLandmarker(mod, fileset, delegate) {
+    return await mod.PoseLandmarker.createFromOptions(fileset, {
+      baseOptions: { modelAssetPath: AI_MODEL_URL, delegate: delegate },
+      runningMode: 'VIDEO',
+      numPoses: 1,
+      minPoseDetectionConfidence: 0.5,
+      minPosePresenceConfidence: 0.5,
+      minTrackingConfidence: 0.5
+    });
+  }
+
+  // Lazy, non-blocking model load after the camera starts. GPU delegate first,
+  // CPU fallback on any WebGL/GPU error; a failed load stays in ROI mode.
+  function ensureAi() {
+    if (ai.phase === 'loading' || ai.phase === 'ready') return ai.loading;
+    if (ai.phase === 'failed') return Promise.resolve(false);
+    ai.phase = 'loading';
+    ai.lastError = null;
+    refreshAiChip();
+    ai.loading = (async function () {
+      try {
+        var mod = await withTimeout(import(AI_BUNDLE_URL), AI_LOAD_TIMEOUT_MS, 'tasks-vision import');
+        if (!mod || !mod.PoseLandmarker || !mod.FilesetResolver) throw new Error('tasks-vision module incomplete');
+        var fileset = await withTimeout(mod.FilesetResolver.forVisionTasks(AI_WASM_URL), AI_LOAD_TIMEOUT_MS, 'wasm fileset');
+        var lm = null;
+        try {
+          lm = await withTimeout(createAiLandmarker(mod, fileset, 'GPU'), AI_LOAD_TIMEOUT_MS, 'PoseLandmarker GPU');
+          ai.delegate = 'GPU';
+        } catch (gpuErr) {
+          ai.lastError = 'GPU: ' + String((gpuErr && gpuErr.message) || gpuErr);
+          lm = await withTimeout(createAiLandmarker(mod, fileset, 'CPU'), AI_LOAD_TIMEOUT_MS, 'PoseLandmarker CPU');
+          ai.delegate = 'CPU';
+        }
+        if (!lm) throw new Error('no landmarker');
+        ai.landmarker = lm;
+        ai.phase = 'ready';
+        ai.inferErrors = 0;
+        refreshAiChip();
+        ensureAiLoop();
+        return true;
+      } catch (err) {
+        ai.phase = 'failed';
+        ai.lastError = String((err && err.message) || err);
+        ai.landmarker = null;
+        refreshAiChip();
+        return false;
+      } finally {
+        ai.loading = null;
+      }
+    })();
+    return ai.loading;
+  }
+
+  function aiLoopWanted() {
+    return !!ai.landmarker && mode === 'camera' && !!stream && !document.hidden &&
+      (state === 'countdown' || state === 'playing' || state === 'timeup');
+  }
+
+  function stopAiLoop() {
+    ai.loopToken++;
+    ai.loopRunning = false;
+  }
+
+  function ensureAiLoop() {
+    if (ai.loopRunning || !ai.landmarker) return;
+    ai.loopRunning = true;
+    var token = ++ai.loopToken;
+    runAiLoop(token);
+  }
+
+  // Throttled async inference loop — completely separate from requestAnimationFrame.
+  // One detectForVideo at a time (busy guard built into the await chain).
+  async function runAiLoop(token) {
+    try {
+      while (token === ai.loopToken && ai.landmarker) {
+        if (aiLoopWanted()) {
+          var t0 = perfNow();
+          aiInferOnce();
+          var spent = perfNow() - t0;
+          ai.lastInferMs = spent;
+          // Throttle to ~18 Hz and never let slow inference starve the rAF render
+          // loop: when a call takes long, wait proportionally (duty cycle ≤ ~45%).
+          await sleepMs(Math.max(8, AI_INFER_INTERVAL_MS - spent, spent * 1.25));
+        } else {
+          await sleepMs(120);
+        }
+      }
+    } catch (err) {
+      ai.lastError = 'loop: ' + String((err && err.message) || err);
+    } finally {
+      if (token === ai.loopToken) ai.loopRunning = false;
+    }
+  }
+
+  function aiInferOnce() {
+    if (!ai.landmarker || !videoReady()) return;
+    var now = perfNow();
+    if (now - ai.lastInferAt < 30) return;
+    if (video.currentTime === ai.lastVideoTime) return;   // same video frame
+    ai.lastInferAt = now;
+    var ts = Math.max(Math.round(now), ai.lastDetectTs + 1);
+    ai.lastDetectTs = ts;
+    ai.lastVideoTime = video.currentTime;
+    ai.frames++;
+    var res = null;
+    try {
+      res = ai.landmarker.detectForVideo(video, ts);
+    } catch (err) {
+      ai.inferErrors++;
+      ai.lastError = 'infer: ' + String((err && err.message) || err);
+      if (ai.inferErrors >= 5) failAi(ai.lastError);
+      return;
+    }
+    ai.inferErrors = 0;
+    processPoseResult(res, now);
+  }
+
+  function tickAiFreshness(now) {
+    if (ai.active && (now - ai.lastPoseAt) > AI_LOST_MS) {
+      ai.active = false;
+      hasPrev = false;   // restart the ROI pixel-diff frame buffer cleanly
+      refreshAiChip();
+    }
+  }
+
+  function processPoseResult(res, now) {
+    var lms = res && res.landmarks && res.landmarks.length ? res.landmarks[0] : null;
+    if (!lms || lms.length < 17) { tickAiFreshness(now); return; }
+    var ls = lms[11], rs = lms[12], lw = lms[15], rw = lms[16];
+    if (!ls || !rs || !lw || !rw) { tickAiFreshness(now); return; }
+    if (!(isFinite(ls.x) && isFinite(ls.y) && isFinite(rs.x) && isFinite(rs.y) &&
+          isFinite(lw.x) && isFinite(lw.y) && isFinite(rw.x) && isFinite(rw.y))) {
+      tickAiFreshness(now);
+      return;
+    }
+    ai.pose = lms;
+    ai.lastPoseAt = now;
+    ai.poseFrames++;
+    if (!ai.active) { ai.active = true; refreshAiChip(); }
+
+    // EMA-smoothed shoulder anchor in raw normalized coordinates.
+    var swRawNow = Math.hypot(ls.x - rs.x, ls.y - rs.y);
+    if (!ai.sample) {
+      ai.sample = { lsx: ls.x, lsy: ls.y, rsx: rs.x, rsy: rs.y, at: now };
+    } else {
+      var prevSw = Math.hypot(ai.sample.lsx - ai.sample.rsx, ai.sample.lsy - ai.sample.rsy);
+      var swJump = prevSw > 1e-4 ? swRawNow / prevSw : 1;
+      if (swJump > 2.2 || swJump < 0.45) {
+        ai.sample.lsx = ls.x; ai.sample.lsy = ls.y; ai.sample.rsx = rs.x; ai.sample.rsy = rs.y;
+      } else {
+        var a = AI_BOX_ALPHA;
+        ai.sample.lsx += a * (ls.x - ai.sample.lsx);
+        ai.sample.lsy += a * (ls.y - ai.sample.lsy);
+        ai.sample.rsx += a * (rs.x - ai.sample.rsx);
+        ai.sample.rsy += a * (rs.y - ai.sample.rsy);
+      }
+      ai.sample.at = now;
+    }
+
+    var lsS = landmarkToScreen(ls);
+    var rsS = landmarkToScreen(rs);
+    var sw = Math.hypot(lsS.x - rsS.x, lsS.y - rsS.y);
+    if (!(sw >= 4)) return;
+    var swRaw = Math.max(0.02, swRawNow);
+    updateHand(0, lw, ls, lsS, sw, swRaw, now);
+    updateHand(1, rw, rs, rsS, sw, swRaw, now);
+  }
+
+  // Per-hand wrist tracking: EMA-smoothed screen cursor + velocity threshold with
+  // the IDLE → EXTENDED → PUNCHING state machine and re-arm cooldown.
+  function updateHand(idx, wrist, shoulderLm, shoulderS, sw, swRaw, now) {
+    var h = ai.hands[idx];
+    var p = landmarkToScreen(wrist);
+    if (!isFinite(p.x) || !isFinite(p.y)) return;
+    var dt = h.lastAt ? (now - h.lastAt) / 1000 : 0;
+    if (!(dt > 0)) dt = 0.016;
+    if (dt > 0.25) dt = 0.25;
+    var reachNow = Math.hypot(p.x - shoulderS.x, p.y - shoulderS.y) / sw;
+    var zRaw = (typeof wrist.z === 'number' && typeof shoulderLm.z === 'number') ? (shoulderLm.z - wrist.z) / swRaw : 0;
+    if (!h.has) {
+      h.has = true;
+      h.x = p.x; h.y = p.y; h.px = p.x; h.py = p.y;
+      h.vx = 0; h.vy = 0; h.speed = 0; h.speedRel = 0;
+      h.reach = reachNow; h.zExt = zRaw;
+      h.state = 'idle'; h.armed = true; h.coolUntil = 0; h.punchAt = 0; h.lastAt = now;
+      return;
+    }
+    var nx = h.x + AI_EMA_ALPHA * (p.x - h.x);
+    var ny = h.y + AI_EMA_ALPHA * (p.y - h.y);
+    h.px = h.x; h.py = h.y;
+    h.vx = (nx - h.x) / dt;
+    h.vy = (ny - h.y) / dt;
+    h.x = nx; h.y = ny;
+    h.lastAt = now;
+    h.speed = Math.hypot(h.vx, h.vy);
+    h.speedRel = h.speed / sw;
+    h.reach = Math.hypot(h.x - shoulderS.x, h.y - shoulderS.y) / sw;
+    h.zExt = zRaw;
+
+    var nowSec = now / 1000;
+    var isExtended = h.reach >= AI_EXTEND_REACH || h.zExt >= AI_Z_EXTEND;
+    var isIdle = h.reach < AI_IDLE_REACH && h.zExt < AI_Z_IDLE;
+    if (h.state === 'punching') {
+      if (h.speedRel < AI_RELEASE_SPEED || (nowSec - h.punchAt) > AI_PUNCH_MAX) {
+        h.state = isIdle ? 'idle' : (isExtended ? 'extended' : 'idle');
+      }
+    } else if (h.state === 'extended') {
+      if (isIdle) h.state = 'idle';
+    } else if (isExtended) {
+      h.state = 'extended';
+    }
+    if (!h.armed && h.speedRel < AI_RELEASE_SPEED) h.armed = true;
+
+    var punchReady = h.armed && nowSec >= h.coolUntil && h.speedRel >= AI_PUNCH_SPEED &&
+      (h.reach >= AI_PUNCH_REACH || h.zExt >= AI_Z_EXTEND);
+    if (punchReady) {
+      h.state = 'punching';
+      h.punchAt = nowSec;
+      h.armed = false;
+      h.coolUntil = nowSec + AI_PUNCH_COOLDOWN;
+      aiPunchHit(h);
+    }
+  }
+
+  function segPointDist(x1, y1, x2, y2, px, py) {
+    var dx = x2 - x1, dy = y2 - y1;
+    var l2 = dx * dx + dy * dy;
+    if (l2 < 1e-6) return Math.hypot(px - x1, py - y1);
+    var t = clamp(((px - x1) * dx + (py - y1) * dy) / l2, 0, 1);
+    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy));
+  }
+
+  // Wrist punch -> hit the closest active pad the wrist swept through this frame.
+  function aiPunchHit(h) {
+    if (state !== 'playing') return false;
+    if (punchCooldown > 0) return false;
+    var hitPad = Math.min(1.25, RANGES[rangeKey].hitPad || 1.0);
+    var best = null, bestD = Infinity;
+    for (var i = 0; i < targets.length; i++) {
+      var t = targets[i];
+      if (t.age < SPAWN_GRACE) continue;
+      var d = segPointDist(h.px, h.py, h.x, h.y, t.x, t.y);
+      if (d <= t.r * AI_HIT_PAD * hitPad && d < bestD) { best = t; bestD = d; }
+    }
+    if (!best) {
+      addRipple(h.x, h.y, Math.max(14, targetRadius() * 0.28),
+        h.side === 'left' ? PAL.cyan : PAL.magenta, 0.22, 0.26);
+      return false;
+    }
+    hitTarget(best, 'motion');
+    punchCooldown = PUNCH_COOLDOWN;
+    addRipple(best.x, best.y, best.r * 0.9, best.type === 'bomb' ? PAL.red : PAL.cyan, 0.42, 0.34);
+    return true;
+  }
+
+  // Glove cursors at the EMA-smoothed wrist positions while AI tracking is live.
+  function drawWristCursors() {
+    if (mode !== 'camera' || !ai.active) return;
+    if (state !== 'playing' && state !== 'countdown') return;
+    var r = targetRadius();
+    for (var i = 0; i < 2; i++) {
+      var h = ai.hands[i];
+      if (!h.has) continue;
+      var col = i === 0 ? PAL.cyan : PAL.magenta;
+      var punching = h.state === 'punching';
+      var rad = punching ? Math.max(20, r * 0.36) : Math.max(12, r * 0.22);
+      gctx.save();
+      gctx.globalCompositeOperation = 'lighter';
+      gctx.strokeStyle = rgba(col, punching ? 0.95 : 0.66);
+      gctx.lineWidth = punching ? 5 : 3;
+      gctx.shadowColor = rgba(col, 0.9);
+      gctx.shadowBlur = punching ? 22 : 10;
+      gctx.beginPath();
+      gctx.arc(h.x, h.y, rad, 0, Math.PI * 2);
+      gctx.stroke();
+      gctx.fillStyle = rgba(col, punching ? 0.38 : 0.20);
+      gctx.beginPath();
+      gctx.arc(h.x, h.y, rad * 0.55, 0, Math.PI * 2);
+      gctx.fill();
+      gctx.restore();
+    }
+  }
+
+  /* =========================================================
      Update
      ========================================================= */
   function updateEffects(dt) {
@@ -2290,7 +2816,12 @@
       }
     }
 
-    if (mode === 'camera') analyzeMotion(dt);
+    if (mode === 'camera') {
+      tickAiFreshness(perfNow());
+      // AI wrist tracking is the primary engine while a pose is live;
+      // otherwise the original ROI pixel-diff engine runs (automatic fallback).
+      if (!ai.active) analyzeMotion(dt);
+    }
 
     updateTimerHUD();
     if (timeLeft <= 0) finishRound();
@@ -2590,6 +3121,8 @@
     for (var j = 0; j < targets.length; j++) drawTarget(targets[j]);
     for (var m = 0; m < rings.length; m++) drawRing(rings[m]);
 
+    drawWristCursors();
+
     if (particles.length) {
       gctx.save();
       gctx.globalCompositeOperation = 'lighter';
@@ -2816,6 +3349,7 @@
           streamActive: !!(stream && stream.active),
           launcherUrl: LAUNCHER_URL,
           targetCount: targets.length,
+          aiPhase: ai.phase, aiActive: ai.active,
           targets: targets.map(function (t) {
             return { id: t.id, type: t.type, label: t.label, x: t.x, y: t.y, r: t.r, age: t.age, life: t.life };
           })
@@ -2836,7 +3370,56 @@
       },
       bounds: function () {
         var b = spawnBounds();
-        return { xLo: b.xLo, xHi: b.xHi, yLo: b.yLo, yHi: b.yHi, r: targetRadius() };
+        return { xLo: b.xLo, xHi: b.xHi, yLo: b.yLo, yHi: b.yHi, r: targetRadius(), dynamic: !!b.dynamic };
+      },
+      ai: function () {
+        var b = spawnBounds();
+        return {
+          phase: ai.phase, delegate: ai.delegate, active: ai.active, loopRunning: ai.loopRunning,
+          frames: ai.frames, poseFrames: ai.poseFrames, inferErrors: ai.inferErrors,
+          lastError: ai.lastError, punchCooldown: punchCooldown, lastInferMs: ai.lastInferMs,
+          lastPoseAgeMs: ai.lastPoseAt ? Math.round(perfNow() - ai.lastPoseAt) : -1,
+          sample: ai.sample ? { lsx: ai.sample.lsx, lsy: ai.sample.lsy, rsx: ai.sample.rsx, rsy: ai.sample.rsy, at: ai.sample.at } : null,
+          hands: ai.hands.map(function (h) {
+            return { side: h.side, has: h.has, x: h.x, y: h.y, px: h.px, py: h.py, vx: h.vx, vy: h.vy,
+                     speed: h.speed, speedRel: h.speedRel, reach: h.reach, zExt: h.zExt,
+                     state: h.state, armed: h.armed, coolUntil: h.coolUntil, punchAt: h.punchAt, lastAt: h.lastAt };
+          }),
+          dynamic: !!b.dynamic,
+          bounds: { xLo: b.xLo, xHi: b.xHi, yLo: b.yLo, yHi: b.yHi, r: targetRadius(), dynamic: !!b.dynamic }
+        };
+      },
+      aiChip: function () {
+        var c = $('ai-chip');
+        return { hidden: c.hidden, text: c.textContent, cls: c.className, dataAi: c.getAttribute('data-ai') };
+      },
+      aiLandmarkToScreen: function (nx, ny) { return landmarkToScreen({ x: Number(nx), y: Number(ny) }); },
+      injectPose: function (lms, ts) {
+        var now = (typeof ts === 'number') ? ts : perfNow();
+        processPoseResult({ landmarks: [lms] }, now);
+        return now;
+      },
+      injectNoPose: function (ts) {
+        var now = (typeof ts === 'number') ? ts : perfNow();
+        processPoseResult({ landmarks: [] }, now);
+        return now;
+      },
+      aiFreshness: function (ts) {
+        tickAiFreshness((typeof ts === 'number') ? ts : perfNow());
+        return ai.active;
+      },
+      forceAiFail: function (reason) { failAi(reason || 'forced'); return ai.phase; },
+      resetAiRound: function () { resetAiRound(); refreshAiChip(); },
+      aiConfig: function () {
+        return {
+          cdn: AI_CDN_BASE, bundle: AI_BUNDLE_URL, wasm: AI_WASM_URL, model: AI_MODEL_URL,
+          inferIntervalMs: AI_INFER_INTERVAL_MS, lostMs: AI_LOST_MS, emaAlpha: AI_EMA_ALPHA,
+          boxAlpha: AI_BOX_ALPHA, punchSpeed: AI_PUNCH_SPEED, releaseSpeed: AI_RELEASE_SPEED,
+          extendReach: AI_EXTEND_REACH, idleReach: AI_IDLE_REACH, punchReach: AI_PUNCH_REACH,
+          zExtend: AI_Z_EXTEND, zIdle: AI_Z_IDLE, punchMax: AI_PUNCH_MAX, punchCooldown: AI_PUNCH_COOLDOWN,
+          hitPad: AI_HIT_PAD, boxHalfW: AI_BOX_HALF_W, boxHalfH: AI_BOX_HALF_H,
+          boxMinHalfW: AI_BOX_MIN_HALF_W, boxMinHalfH: AI_BOX_MIN_HALF_H, boxRangeMul: AI_BOX_RANGE_MUL
+        };
       },
       motionParams: function () {
         return {
