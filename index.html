@@ -591,6 +591,75 @@
   .privacy { margin: 0; text-align: center; font-size: 11px; line-height: 1.5; color: #9fb1d6; }
   .privacy strong { color: #bff6ff; }
 
+  /* ---------- Hands-free start wave zone (start screen) ---------- */
+  .start-wave {
+    margin-top: 12px; padding: 10px 12px 11px; border-radius: 16px;
+    background: linear-gradient(160deg, rgba(20, 16, 52, .82), rgba(8, 7, 22, .86));
+    border: 1px solid rgba(47, 240, 255, .26);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, .05);
+    transition: border-color .18s, box-shadow .18s;
+  }
+  .start-wave.live {
+    border-color: rgba(47, 240, 255, .55);
+    box-shadow: 0 0 26px rgba(47, 240, 255, .18), inset 0 0 20px rgba(47, 240, 255, .06);
+  }
+  .start-wave.live.hot {
+    border-color: rgba(255, 210, 63, .62);
+    box-shadow: 0 0 30px rgba(255, 210, 63, .30), inset 0 0 24px rgba(255, 210, 63, .10);
+  }
+  .sw-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+  .sw-title { font-size: 13px; font-weight: 900; color: #eafcff; letter-spacing: -.01em; white-space: nowrap; }
+  .sw-title small { font-size: 10.5px; font-weight: 800; color: #8fe8ff; }
+  .sw-status { font-size: 11px; font-weight: 800; color: #9fb1d6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .start-wave.live .sw-status { color: #7dffb0; }
+  .start-wave.live.hot .sw-status { color: #ffe68f; }
+  .sw-bar {
+    position: relative; height: 13px; margin-top: 8px; border-radius: 99px;
+    background: rgba(4, 3, 14, .66); border: 1px solid rgba(255, 255, 255, .12); overflow: hidden;
+  }
+  .sw-fill {
+    display: block; height: 100%; width: 0%; border-radius: 99px;
+    background: linear-gradient(90deg, #25e0ff, #5dffa8 58%, #ffd23f);
+    box-shadow: 0 0 14px rgba(47, 240, 255, .5); transition: width .06s linear;
+  }
+  .sw-cam-btn {
+    margin-top: 8px; width: 100%; min-height: 38px; border-radius: 12px;
+    border: 1px solid rgba(47, 240, 255, .42); background: rgba(47, 240, 255, .10);
+    color: #bff6ff; font-size: 12px; font-weight: 900; cursor: pointer; touch-action: manipulation;
+    transition: transform .1s, background .15s;
+  }
+  .sw-cam-btn:hover { background: rgba(47, 240, 255, .18); }
+  .sw-cam-btn:active { transform: scale(.97); }
+  .sw-cam-btn:disabled { opacity: .55; cursor: wait; }
+  .start-wave.live .sw-cam-btn { display: none; }
+  @keyframes autostartPulse {
+    0%, 100% { box-shadow: 0 12px 30px rgba(255, 43, 214, .34), inset 0 0 0 1px rgba(255, 255, 255, .22), 0 0 0 0 rgba(47, 240, 255, .62); }
+    50% { box-shadow: 0 12px 30px rgba(255, 43, 214, .34), inset 0 0 0 1px rgba(255, 255, 255, .22), 0 0 0 12px rgba(47, 240, 255, 0); }
+  }
+  .btn.primary.autostart-hint { animation: autostartPulse 1.3s ease-out infinite; }
+
+  /* ---------- Hands-free result tiles ---------- */
+  .result-motion { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 12px; }
+  .rm-btn {
+    position: relative; overflow: hidden; padding: 11px 10px 12px; border-radius: 18px; text-align: center;
+    background: rgba(4, 3, 14, .62); border: 2px solid rgba(255, 255, 255, .14);
+    transition: border-color .16s, box-shadow .16s;
+  }
+  .rm-btn.left { border-color: rgba(47, 240, 255, .45); }
+  .rm-btn.right { border-color: rgba(255, 122, 47, .52); }
+  .rm-btn.hot.left { border-color: #2ff0ff; box-shadow: 0 0 26px rgba(47, 240, 255, .45), inset 0 0 22px rgba(47, 240, 255, .12); }
+  .rm-btn.hot.right { border-color: #ff8a3d; box-shadow: 0 0 26px rgba(255, 122, 47, .45), inset 0 0 22px rgba(255, 122, 47, .12); }
+  .rm-label { margin-top: 2px; font-size: 17px; font-weight: 900; letter-spacing: -.01em; color: #fff; white-space: nowrap; }
+  .rm-sub { margin-top: 2px; font-size: 10.5px; font-weight: 800; color: #8f9ac2; }
+  .rm-bar {
+    position: relative; height: 9px; margin-top: 8px; border-radius: 99px;
+    background: rgba(255, 255, 255, .10); border: 1px solid rgba(255, 255, 255, .12); overflow: hidden;
+  }
+  .rm-fill { display: block; height: 100%; width: 0%; border-radius: 99px; transition: width .06s linear; }
+  .rm-btn.left .rm-fill { background: linear-gradient(90deg, #25e0ff, #5dffa8); }
+  .rm-btn.right .rm-fill { background: linear-gradient(90deg, #ffd23f, #ff8a3d); }
+  .result-motion-hint { margin: 8px 0 0; font-size: 11px; font-weight: 700; color: #9fb1d6; line-height: 1.5; }
+
   /* Result panel */
   .result-panel { text-align: center; padding-top: 22px; }
   .result-panel h2 { margin: 0; font-size: clamp(25px, 7.4vw, 36px); font-weight: 900; letter-spacing: -.03em; }
@@ -737,9 +806,20 @@
     .result-panel .eyebrow, .result-panel h2, .result-panel .record-badge, .result-panel .final-score-wrap { grid-column: 1; justify-self: start; }
     .result-panel .record-badge { margin-left: 0; }
     .result-panel .stats { grid-column: 2; grid-row: 1 / span 4; margin-top: 0; }
-    .result-panel .actions, .result-panel .result-mode { grid-column: 1 / -1; }
+    .result-panel .actions, .result-panel .result-mode, .result-panel .result-motion, .result-panel .result-motion-hint { grid-column: 1 / -1; }
     .result-panel .actions.row { margin-top: 8px; }
     .result-panel .result-mode { margin-top: 5px; text-align: center; }
+    .result-motion { margin-top: 6px; gap: 6px; }
+    .rm-btn { padding: 6px 8px 7px; border-radius: 12px; }
+    .rm-label { font-size: 13px; }
+    .rm-sub { font-size: 8.5px; }
+    .rm-bar { height: 6px; margin-top: 5px; }
+    .result-motion-hint { font-size: 9px; margin-top: 4px; }
+    .start-wave { margin-top: 6px; padding: 6px 9px 7px; border-radius: 12px; }
+    .sw-title { font-size: 11px; }
+    .sw-status { font-size: 9.5px; }
+    .sw-bar { height: 10px; margin-top: 5px; }
+    .sw-cam-btn { min-height: 28px; font-size: 10.5px; margin-top: 5px; }
     #final-score { font-size: 44px; }
     .stat { padding: 6px 10px; }
     .stat strong { font-size: 16px; }
@@ -813,6 +893,14 @@
         <p class="tagline">카메라 앞에서 주먹을 뻗어<br>네온 패드를 터뜨려라!</p>
         <div class="hero-chips" aria-hidden="true">
           <span>👊 JAB +100</span><span>💥 GOLD +250</span><span>💣 폭탄 -150</span>
+        </div>
+        <div id="start-wave" class="start-wave" aria-live="polite">
+          <div class="sw-head">
+            <span class="sw-title">✋ 손 흔들어 시작 <small>(1.2초)</small></span>
+            <span class="sw-status" id="sw-status">📷 카메라 꺼짐</span>
+          </div>
+          <div class="sw-bar"><i class="sw-fill" id="sw-fill"></i></div>
+          <button id="btn-cam-preview" class="sw-cam-btn" type="button">📷 카메라 켜기 (손 흔들어 시작)</button>
         </div>
       </div>
       <div class="start-controls">
@@ -908,6 +996,19 @@
         <div class="stat"><span>정확도</span><strong id="stat-acc">0%</strong></div>
         <div class="stat"><span>폭탄 회피</span><strong id="stat-bomb">0 / 0</strong></div>
       </div>
+      <div id="result-motion" class="result-motion" aria-label="모션으로 다시 하기 / 런처로" hidden>
+        <div class="rm-btn left" id="rm-again">
+          <div class="rm-label">🔄 다시 하기</div>
+          <div class="rm-sub">왼쪽 손 흔들기 · 1.2초</div>
+          <div class="rm-bar"><i class="rm-fill" id="rm-fill-again"></i></div>
+        </div>
+        <div class="rm-btn right" id="rm-launcher">
+          <div class="rm-label">🏠 런처로</div>
+          <div class="rm-sub">오른손 흔들기 · 1.2초</div>
+          <div class="rm-bar"><i class="rm-fill" id="rm-fill-launcher"></i></div>
+        </div>
+      </div>
+      <p class="result-motion-hint" id="result-motion-hint" hidden>✋ 손을 흔들어 1.2초 유지 · 왼쪽 = 다시 하기 · 오른쪽 = 런처로</p>
       <div class="actions row">
         <button id="btn-retry" class="btn primary" type="button">🔁 다시 하기</button>
         <button id="btn-settings" class="btn ghost" type="button">⚙️ 설정으로</button>
@@ -957,6 +1058,20 @@
     high:   { label: '높음', ratio: 0.05,  pixel: 16, pad: 1.12 }
   };
   var SENS_ORDER = ['low', 'normal', 'high'];
+
+  var LAUNCHER_URL = 'https://motion-room.github.io/?autostart=1';
+
+  /* Hands-free hold motions: start wave (1.2s) / result tiles (1.2s) */
+  var HOLD_FILL_MS = 1200;      // hold duration to fill a zone: 1.2s
+  var RESULT_COOLDOWN_MS = 900; // no result motion selection right after the final punch
+  var HOLD_STALE_MS = 180;      // 15-30fps camera frames repeat: treat as still moving this long
+  // Moved-pixel ratios (binary luma diff, 160x120 oriented frame) needed to fill:
+  // wave = start zone (left+right upper-body band), tile = one result tile half.
+  var HOLD_NEED = {
+    low:    { wave: 0.016, tile: 0.036 },
+    normal: { wave: 0.010, tile: 0.023 },
+    high:   { wave: 0.006, tile: 0.014 }
+  };
 
   // Target spawn range presets. All numbers are fractions of the viewport (W/H).
   // sofa: compact left/right lanes sized for seated play ~2.4m from the camera.
@@ -1028,6 +1143,17 @@
 
   var stream = null;
   var cameraRequesting = false;
+  var autostartWanted = false;   // ?autostart=1 — try to open the camera motion preview on load
+  var autostartBlocked = false;  // browser refused the gesture-less camera request -> highlight start button
+
+  /* Hands-free hold state */
+  var startWave = { progress: 0, pct: 0, ratio: 0, active: false, lastHitAt: -1e9, need: 0, readyAt: 0, uiKey: '' };
+  var resultMotion = {
+    cooldownUntil: 0, fired: false,
+    progress: [0, 0], pct: [0, 0], ratio: [0, 0], active: [false, false], lastHitAt: [-1e9, -1e9],
+    need: 0, uiKey: ''
+  };
+  var holdRatios = { left: 0, right: 0, wave: 0 };
 
   var elapsed = 0;
   var timeLeft = 60;
@@ -1570,6 +1696,15 @@
           });
         }
       } catch (e) {}
+    },
+    wave: function () {
+      if (!canPlay()) return;
+      try {
+        var t = audioCtx.currentTime;
+        [523.25, 659.25, 783.99, 1046.5].forEach(function (f, i) {
+          tone(f, t + i * 0.05, 0.22, 'triangle', 0.16);
+        });
+      } catch (e) {}
     }
   };
 
@@ -1708,6 +1843,12 @@
 
   function cameraErrorHTML(err) {
     var name = (err && err.name) || '';
+    if (name === 'InsecureContext') {
+      return '<b>보안 연결(HTTPS)이 아니어서 카메라를 쓸 수 없어요.</b> 이 페이지를 HTTPS 주소로 열거나 <b>터치 모드로 테스트</b>를 이용해 주세요.';
+    }
+    if (name === 'NotSupportedError') {
+      return '<b>이 브라우저에서는 카메라 기능을 지원하지 않아요.</b> 최신 크롬이나 삼성 인터넷에서 열거나 <b>터치 모드로 테스트</b>를 이용해 주세요.';
+    }
     if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
       return '<b>카메라 권한이 꺼져 있어요.</b> 주소창의 자물쇠(🔒)나 설정 아이콘을 눌러 <b>카메라 → 허용</b>으로 바꾼 뒤 다시 시도해 주세요.' +
         '<ul><li><b>삼성 인터넷</b>: 주소창 왼쪽 메뉴/설정 아이콘 → 권한 → 카메라 → 허용</li>' +
@@ -1770,20 +1911,16 @@
     });
   }
 
-  async function startCameraRound() {
-    if (cameraRequesting) return;
-    ensureAudio();
-    hideCamError();
-
+  // Opens (or reuses) the camera stream. Throws on failure so the caller decides whether to
+  // show the error box or stay silent (?autostart=1).
+  async function openCameraStream() {
+    if (stream && stream.active) return stream;
     if (!window.isSecureContext) {
-      showCamError('<b>보안 연결(HTTPS)이 아니어서 카메라를 쓸 수 없어요.</b> 이 페이지를 HTTPS 주소로 열거나 <b>터치 모드로 테스트</b>를 이용해 주세요.');
-      return;
+      var e1 = new Error('insecure context'); e1.name = 'InsecureContext'; throw e1;
     }
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      showCamError('<b>이 브라우저에서는 카메라 기능을 지원하지 않아요.</b> 최신 크롬이나 삼성 인터넷에서 열거나 <b>터치 모드로 테스트</b>를 이용해 주세요.');
-      return;
+      var e2 = new Error('camera unsupported'); e2.name = 'NotSupportedError'; throw e2;
     }
-
     cameraRequesting = true;
     setStartButtonsBusy(true);
     try {
@@ -1805,14 +1942,94 @@
       video.srcObject = s;
       try { await video.play(); } catch (e) {}
       await waitVideoReady(video, 3000);
+      return s;
+    } finally {
+      cameraRequesting = false;
+      setStartButtonsBusy(false);
+    }
+  }
+
+  function highlightStart() {
+    autostartBlocked = true;
+    var b = $('btn-camera');
+    if (b) b.classList.add('autostart-hint');
+    startWave.uiKey = '';
+  }
+  function clearStartHighlight() {
+    autostartBlocked = false;
+    var b = $('btn-camera');
+    if (b) b.classList.remove('autostart-hint');
+    startWave.uiKey = '';
+  }
+
+  // Hands-free entry: turn on the camera preview on the start screen so the
+  // "✋ 손 흔들어 시작" zone can fill. silent=true is used by ?autostart=1: if the browser
+  // refuses the gesture-less camera request, show no error box and just highlight the start button.
+  async function openCameraPreview(opts) {
+    opts = opts || {};
+    if (state !== 'start' || cameraRequesting) return false;
+    mode = 'camera';
+    if (stream && stream.active) {
+      app.classList.add('camera-on');
+      syncHoldUI(performance.now());
+      return true;
+    }
+    try {
+      await openCameraStream();
+      mode = 'camera';
+      app.classList.add('camera-on');
+      hasPrev = false;
+      resetStartWave();
+      startWave.readyAt = performance.now() + 200;
+      clearStartHighlight();
+      hideCamError();
+      syncHoldUI(performance.now());
+      return true;
+    } catch (err) {
+      stopStream();
+      if (opts.silent) highlightStart();
+      else showCamError(cameraErrorHTML(err));
+      syncHoldUI(performance.now());
+      return false;
+    }
+  }
+
+  async function tryAutostart() {
+    if (!autostartWanted || state !== 'start') return;
+    await openCameraPreview({ silent: true });
+    syncHoldUI(performance.now());
+  }
+
+  async function startCameraRound() {
+    if (cameraRequesting) return;
+    ensureAudio();
+    hideCamError();
+    clearStartHighlight();
+
+    // Preview stream (hands-free entry) is already live: start right away.
+    if (stream && stream.active) {
+      resetStartWave();
+      prepareRound('camera');
+      return;
+    }
+    if (!window.isSecureContext) {
+      showCamError('<b>보안 연결(HTTPS)이 아니어서 카메라를 쓸 수 없어요.</b> 이 페이지를 HTTPS 주소로 열거나 <b>터치 모드로 테스트</b>를 이용해 주세요.');
+      return;
+    }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      showCamError('<b>이 브라우저에서는 카메라 기능을 지원하지 않아요.</b> 최신 크롬이나 삼성 인터넷에서 열거나 <b>터치 모드로 테스트</b>를 이용해 주세요.');
+      return;
+    }
+
+    try {
+      await openCameraStream();
+      resetStartWave();
       prepareRound('camera');
     } catch (err) {
       stopStream();
       if (state !== 'start') showStartScreen();
       showCamError(cameraErrorHTML(err));
-    } finally {
-      cameraRequesting = false;
-      setStartButtonsBusy(false);
+      syncHoldUI(performance.now());
     }
   }
 
@@ -1866,7 +2083,9 @@
 
     syncSettingsUI();
     updateTimerHUD();
+    resetStartWave();
     setState('countdown');
+    syncHoldUI(performance.now());
   }
 
   function updateCountdown(dt) {
@@ -1935,6 +2154,8 @@
     $('result-mode').textContent = (mode === 'camera' ? '📷 카메라 모션' : '👆 터치 모드') + ' · ' + roundSeconds + '초 라운드';
     hud.hidden = true;
     $('screen-result').hidden = false;
+    resetResultMotion(performance.now(), RESULT_COOLDOWN_MS);
+    syncHoldUI(performance.now());
   }
 
   function showStartScreen() {
@@ -1955,6 +2176,10 @@
     syncSettingsUI();
     setState('start');
     $('screen-start').hidden = false;
+    resetStartWave();
+    startWave.readyAt = performance.now() + 200;
+    resetResultMotion(performance.now(), 0);
+    syncHoldUI(performance.now());
   }
 
   function togglePause() {
@@ -1986,6 +2211,165 @@
     } else {
       prepareRound('touch');
     }
+  }
+
+  /* =========================================================
+     Hands-free hold motions — start wave (1.2s) / result tiles (1.2s)
+     Binary luma-diff ratios are measured in the 160x120 oriented frame
+     inside the seated upper-body band (sofa 2.4m hands area):
+       left  x 14%..48%, y 26%..80%   -> result tile 왼쪽 (🔄 다시 하기)
+       right x 52%..86%, y 26%..80%   -> result tile 오른쪽 (🏠 런처로)
+       wave  = left + right combined -> start zone (✋ 손 흔들어 시작)
+     ========================================================= */
+  var HOLD_ROIS = {
+    left:  { x0: Math.round(MW * 0.14), x1: Math.round(MW * 0.48), y0: Math.round(MH * 0.26), y1: Math.round(MH * 0.80) },
+    right: { x0: Math.round(MW * 0.52), x1: Math.round(MW * 0.86), y0: Math.round(MH * 0.26), y1: Math.round(MH * 0.80) }
+  };
+  var HOLD_LEFT_AREA = (HOLD_ROIS.left.x1 - HOLD_ROIS.left.x0) * (HOLD_ROIS.left.y1 - HOLD_ROIS.left.y0);
+  var HOLD_RIGHT_AREA = (HOLD_ROIS.right.x1 - HOLD_ROIS.right.x0) * (HOLD_ROIS.right.y1 - HOLD_ROIS.right.y0);
+
+  function holdMovedCount(roi) {
+    var moved = 0;
+    for (var y = roi.y0; y < roi.y1; y++) {
+      var row = y * MW;
+      for (var x = roi.x0; x < roi.x1; x++) {
+        if (MASK[row + x]) moved++;
+      }
+    }
+    return moved;
+  }
+  function updateHoldRatios() {
+    var l = holdMovedCount(HOLD_ROIS.left);
+    var r = holdMovedCount(HOLD_ROIS.right);
+    holdRatios.left = l / HOLD_LEFT_AREA;
+    holdRatios.right = r / HOLD_RIGHT_AREA;
+    holdRatios.wave = (l + r) / (HOLD_LEFT_AREA + HOLD_RIGHT_AREA);
+  }
+
+  function resetStartWave() {
+    startWave.progress = 0; startWave.pct = 0; startWave.ratio = 0; startWave.active = false;
+    startWave.lastHitAt = -1e9; startWave.uiKey = '';
+  }
+  function resetResultMotion(now, cooldownMs) {
+    resultMotion.cooldownUntil = (now === undefined ? performance.now() : now) + (cooldownMs || 0);
+    resultMotion.fired = false;
+    for (var i = 0; i < 2; i++) {
+      resultMotion.progress[i] = 0; resultMotion.pct[i] = 0; resultMotion.ratio[i] = 0;
+      resultMotion.active[i] = false; resultMotion.lastHitAt[i] = -1e9;
+    }
+    resultMotion.uiKey = '';
+  }
+  function goLauncher() {
+    try { window.location.href = LAUNCHER_URL; } catch (e) {}
+  }
+
+  // Start screen: wave inside the combined upper-body ROI for 1.2s -> auto countdown.
+  function updateStartWave(dt, now) {
+    var s = startWave;
+    var live = mode === 'camera' && state === 'start' && !!stream && videoReady();
+    if (!live) { s.progress = 0; s.pct = 0; s.ratio = 0; s.active = false; return; }
+    if (now < s.readyAt) return;
+    var ratio = holdRatios.wave;
+    var need = (HOLD_NEED[sensKey] || HOLD_NEED.normal).wave;
+    s.need = need; s.ratio = ratio;
+    if (ratio >= need) s.lastHitAt = now;
+    s.active = (now - s.lastHitAt) <= HOLD_STALE_MS;
+    if (s.active) s.progress = Math.min(HOLD_FILL_MS, s.progress + dt * 1000);
+    else s.progress = Math.max(0, s.progress - dt * 1000 * 1.4);
+    s.pct = clamp(s.progress / HOLD_FILL_MS, 0, 1);
+    if (s.progress >= HOLD_FILL_MS && !cameraRequesting) {
+      ensureAudio();
+      sfx.wave();
+      startCameraRound(); // reuses the preview stream -> prepareRound('camera') -> countdown
+    }
+  }
+
+  // Result screen: left ROI holds -> 다시 하기, right ROI holds -> 런처로.
+  function updateResultMotion(dt, now) {
+    var r = resultMotion;
+    var live = mode === 'camera' && state === 'result' && !!stream && videoReady();
+    if (!live || now < r.cooldownUntil || r.fired) {
+      for (var i = 0; i < 2; i++) {
+        r.progress[i] = 0; r.pct[i] = 0; r.ratio[i] = 0; r.active[i] = false; r.lastHitAt[i] = -1e9;
+      }
+      return;
+    }
+    var need = (HOLD_NEED[sensKey] || HOLD_NEED.normal).tile;
+    r.need = need;
+    for (var k = 0; k < 2; k++) {
+      var ratio = k === 0 ? holdRatios.left : holdRatios.right;
+      r.ratio[k] = ratio;
+      if (ratio >= need) r.lastHitAt[k] = now;
+      r.active[k] = (now - r.lastHitAt[k]) <= HOLD_STALE_MS;
+      if (r.active[k]) r.progress[k] = Math.min(HOLD_FILL_MS, r.progress[k] + dt * 1000);
+      else r.progress[k] = Math.max(0, r.progress[k] - dt * 1000 * 1.4);
+      r.pct[k] = clamp(r.progress[k] / HOLD_FILL_MS, 0, 1);
+    }
+    if (r.progress[0] >= HOLD_FILL_MS) {
+      r.fired = true;
+      ensureAudio(); sfx.wave();
+      retryRound();
+    } else if (r.progress[1] >= HOLD_FILL_MS) {
+      r.fired = true;
+      ensureAudio(); sfx.wave();
+      goLauncher();
+    }
+  }
+
+  function syncHoldUI(now) {
+    if (now === undefined) now = performance.now();
+
+    // ---- start wave zone ----
+    var swEl = $('start-wave');
+    swEl.hidden = state !== 'start';
+    var swLive = state === 'start' && mode === 'camera' && !!stream && videoReady();
+    var swPct = swLive ? startWave.pct : 0;
+    var swTxt;
+    if (swLive) {
+      var pctTxt = Math.round(swPct * 100);
+      if (swPct >= 1) swTxt = '🥊 시작!';
+      else if (startWave.active) swTxt = '✋ 손 흔들어 주세요! ' + pctTxt + '%';
+      else if (swPct > 0.02) swTxt = '✋ 계속 흔들어 주세요… ' + pctTxt + '%';
+      else swTxt = '✋ 손을 흔들어 주세요!';
+    } else if (state === 'start') {
+      if (cameraRequesting) swTxt = '📷 카메라 준비 중…';
+      else if (autostartBlocked) swTxt = '▶ 시작 버튼을 눌러 카메라를 켜 주세요';
+      else if (mode === 'camera' && stream) swTxt = '📷 카메라 준비 중…';
+      else swTxt = '📷 카메라 꺼짐';
+    } else swTxt = '';
+    var swKey = swTxt + '|' + (swLive ? Math.round(swPct * 1000) : 0) + (swLive ? 'L' : 'o') + (startWave.active ? 'a' : 's');
+    if (swKey !== startWave.uiKey) {
+      startWave.uiKey = swKey;
+      swEl.classList.toggle('live', swLive);
+      swEl.classList.toggle('hot', swLive && swPct > 0.02);
+      $('sw-status').textContent = swTxt;
+      $('sw-fill').style.width = (swLive ? swPct * 100 : 0).toFixed(1) + '%';
+    }
+
+    // ---- result motion tiles ----
+    var rmShow = state === 'result' && mode === 'camera';
+    var rmEl = $('result-motion');
+    var rmHint = $('result-motion-hint');
+    rmEl.hidden = !rmShow;
+    rmHint.hidden = !rmShow;
+    var rmCooling = now < resultMotion.cooldownUntil;
+    var rmKey = (rmCooling ? 'c' : 'r') + '|' + Math.round(resultMotion.pct[0] * 1000) + '|' + Math.round(resultMotion.pct[1] * 1000) + '|' + (resultMotion.fired ? 'f' : '');
+    if (rmKey !== resultMotion.uiKey) {
+      resultMotion.uiKey = rmKey;
+      rmHint.textContent = rmCooling
+        ? '⏳ 잠시 후 모션 선택이 열려요… (마지막 펀치 오발 방지)'
+        : '✋ 손을 흔들어 1.2초 유지 · 왼쪽 = 다시 하기 · 오른쪽 = 런처로';
+      $('rm-fill-again').style.width = (resultMotion.pct[0] * 100).toFixed(1) + '%';
+      $('rm-fill-launcher').style.width = (resultMotion.pct[1] * 100).toFixed(1) + '%';
+      $('rm-again').classList.toggle('hot', !rmCooling && resultMotion.pct[0] > 0.02);
+      $('rm-launcher').classList.toggle('hot', !rmCooling && resultMotion.pct[1] > 0.02);
+    }
+  }
+
+  function updateHoldFlow(dt, now) {
+    if (state === 'start') updateStartWave(dt, now);
+    else if (state === 'result') updateResultMotion(dt, now);
+    syncHoldUI(now);
   }
 
   /* =========================================================
@@ -2107,6 +2491,13 @@
       }
     }
     PREV.set(CURR);
+
+    // Hands-free hold zones (start wave / result tiles) read the same binary mask
+    // in the 160x120 oriented frame; targets/ripples are only evaluated in play.
+    if (state === 'start' || state === 'result') {
+      updateHoldRatios();
+      return;
+    }
 
     // Oriented-frame -> screen mapping for object-fit: cover of the rotated/mirrored preview
     var vw = video.videoWidth || 640;
@@ -2275,6 +2666,12 @@
   }
 
   function update(dt) {
+    if (state === 'start') {
+      // Camera preview on the start screen: fills the "✋ 손 흔들어 시작" zone
+      if (mode === 'camera' && stream) analyzeMotion(dt);
+      updateHoldFlow(dt, performance.now());
+      return;
+    }
     if (state === 'countdown') {
       updateCountdown(dt);
       updateEffects(dt);
@@ -2292,9 +2689,12 @@
     }
     if (state === 'result') {
       updateEffects(dt);
+      // camera feed stays on for the hands-free 다시 하기 / 런처로 tiles
+      if (mode === 'camera' && stream) analyzeMotion(dt);
+      updateHoldFlow(dt, performance.now());
       return;
     }
-    // paused / start: frozen
+    // paused: frozen
   }
 
   /* =========================================================
@@ -2695,6 +3095,11 @@
     startCameraRound();
   });
 
+  $('btn-cam-preview').addEventListener('click', function () {
+    ensureAudio();
+    openCameraPreview({ silent: false });
+  });
+
   $('btn-touch').addEventListener('click', function () {
     ensureAudio();
     hideCamError();
@@ -2782,6 +3187,15 @@
           rangeKey: rangeKey, heightKey: heightKey,
           camRot: camRot, camMirror: camMirror,
           streamActive: !!(stream && stream.active),
+          autostartWanted: autostartWanted, autostartBlocked: autostartBlocked, launcherUrl: LAUNCHER_URL,
+          cameraPreview: state === 'start' && !!stream,
+          startWave: { progress: startWave.progress, pct: startWave.pct, ratio: startWave.ratio, active: startWave.active, need: startWave.need, readyAt: startWave.readyAt },
+          resultMotion: {
+            cooldownMs: Math.max(0, resultMotion.cooldownUntil - performance.now()), fired: resultMotion.fired,
+            progress: resultMotion.progress.slice(), pct: resultMotion.pct.slice(), ratio: resultMotion.ratio.slice(),
+            active: resultMotion.active.slice(), need: resultMotion.need
+          },
+          holdRatios: { left: holdRatios.left, right: holdRatios.right, wave: holdRatios.wave },
           targetCount: targets.length,
           targets: targets.map(function (t) {
             return { id: t.id, type: t.type, label: t.label, x: t.x, y: t.y, r: t.r, age: t.age, life: t.life };
@@ -2831,7 +3245,14 @@
         var t = addTarget(type || 'normal', { x: Number(x), y: Number(y) });
         return { id: t.id, type: t.type, x: t.x, y: t.y, r: t.r, life: t.life };
       },
-      clearTargets: function () { targets.length = 0; }
+      clearTargets: function () { targets.length = 0; },
+      skipCountdown: function () { if (state === 'countdown') beginPlaying(); return state; },
+      forceEnd: function () {
+        if (state === 'playing' || state === 'countdown' || state === 'timeup') { finishRound(); timeupT = 0.001; }
+        return state;
+      },
+      startPreview: function () { return openCameraPreview({ silent: false }); },
+      holdNeed: function () { return (HOLD_NEED[sensKey] || HOLD_NEED.normal); }
     };
   }
 
@@ -2845,6 +3266,9 @@
   syncMuteUI();
   $('best-start').textContent = bestScore.toLocaleString('ko-KR');
   showStartScreen();
+  /* ?autostart=1 — arrived hands-free from the motion-room launcher */
+  try { autostartWanted = new URLSearchParams(location.search).get('autostart') === '1'; } catch (e) { autostartWanted = false; }
+  if (autostartWanted) setTimeout(tryAutostart, 30);
   requestAnimationFrame(loop);
 })();
 </script>
