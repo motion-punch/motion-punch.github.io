@@ -983,28 +983,33 @@
   var LAUNCHER_URL = 'https://motion-room.github.io/';
 
   // Target spawn range presets. All numbers are fractions of the viewport (W/H).
-  // sofa: compact left/right lanes sized for seated play ~2.4m from the camera.
+  // rect = [x0, x1, y0, y1]: one free-form random area — targets may appear on the
+  // left, right, centre (inside), top, bottom or diagonals with no lane pattern.
+  // guides are only faint dashed left/right hand reference zones.
+  // sofa: compact area sized for seated play ~2.4m from the camera.
   var RANGES = {
     sofa: {
       label: '소파(좁게)', short: '소파', guide: true, labels: ['왼손', '오른손'],
-      lanes: [[0.18, 0.44], [0.56, 0.82]],
-      rows: [[0.32, 0.48], [0.48, 0.64]],
-      guideLanes: [0, 1],
+      rect: [0.18, 0.82, 0.24, 0.72],
+      guides: [[0.18, 0.44], [0.56, 0.82]],
       hitPad: 1.12, threshMul: 0.84
     },
     mid: {
       label: '보통', short: '보통', guide: true, labels: ['왼손', '오른손'],
-      lanes: [[0.12, 0.3733], [0.3733, 0.6267], [0.6267, 0.88]],
-      rows: [[0.22, 0.48], [0.48, 0.74]],
-      guideLanes: [0, 2],
+      rect: [0.12, 0.88, 0.20, 0.78],
+      guides: [[0.12, 0.3733], [0.6267, 0.88]],
       hitPad: 1.04, threshMul: 0.94
     },
     wide: {
       label: '넓게', short: '넓게', guide: false, labels: [],
-      lanes: null, rows: null, guideLanes: [],
+      rect: [0.10, 0.90, 0.18, 0.82],
+      guides: [],
       hitPad: 1.0, threshMul: 1.0
     }
   };
+  var SPAWN_OVERLAP = 2.15;   // min centre distance between active targets (in target radii)
+  var SPAWN_LAST_JUMP = 1.6;  // softly avoid landing on the exact previous spot (in target radii)
+  var SPAWN_TRIES = 160;      // random samples per spawn
   var RANGE_ORDER = ['sofa', 'mid', 'wide'];
   var HEIGHTS = {
     up:   { label: '위',   shift: -1 },
@@ -1061,7 +1066,7 @@
   var targetSeq = 0;
   var spawnTimer = 0;
   var lastBombAt = -99;
-  var lastCell = -1;
+  var lastSpawnPos = null;      // centre of the previous random spawn (avoid re-hit of same spot)
   var punchCooldown = 0;
 
   var particles = [];
@@ -1249,127 +1254,87 @@
     return HEIGHTS[heightKey].shift * H * HEIGHT_SHIFT;
   }
 
-  function cellCount() {
-    var rg = RANGES[rangeKey];
-    return rg.lanes ? rg.lanes.length * rg.rows.length : 6;
-  }
-
-  function cellColumn(cell) {
-    var rg = RANGES[rangeKey];
-    return cell % (rg.lanes ? rg.lanes.length : 3);
-  }
-
-  function cellAnchor(cell) {
+  // Free random area (px) for the current range preset: shifted by the height
+  // setting, kept below the HUD, above the bottom safe area, and r+8 inside the edges.
+  function spawnBounds() {
     var r = targetRadius();
     var rg = RANGES[rangeKey];
-    if (rg.lanes) {
-      var cols = rg.lanes.length;
-      var rowIdx = Math.floor(cell / cols);
-      var colIdx = cell % cols;
-      var lane = rg.lanes[colIdx];
-      var rrow = rg.rows[rowIdx];
-      var shift = heightShiftPx();
-      var xLo = W * lane[0], xHi = W * lane[1];
-      var yLo = H * rrow[0] + shift, yHi = H * rrow[1] + shift;
-      return {
-        x: (xLo + xHi) / 2,
-        y: (yLo + yHi) / 2,
-        xLo: xLo, xHi: xHi, yLo: yLo, yHi: yHi,
-        col: colIdx, row: rowIdx
-      };
-    }
-    // wide: original full-screen 3 x 2 grid between HUD and bottom
+    var shift = heightShiftPx();
     var rect = hud.getBoundingClientRect();
-    var hudBottom = rect.height > 0 ? rect.bottom : (cssPxVar('--sat-top') + 64);
+    var hudBottom = (state !== 'start' && rect.height > 0) ? rect.bottom : (cssPxVar('--sat-top') + 64);
     var safeBottom = cssPxVar('--sat-bottom');
-    var topCenter = hudBottom + 12 + r;
-    var bottomCenter = H - safeBottom - 12 - r;
-    if (bottomCenter < topCenter + 40) bottomCenter = topCenter + 40;
-    var span = bottomCenter - topCenter;
-    var shiftPx = heightShiftPx() * 0.6;
-    var ys = [
-      clamp(topCenter + span * 0.12 + shiftPx, topCenter, bottomCenter),
-      clamp(topCenter + span * 0.72 + shiftPx, topCenter, bottomCenter)
-    ];
-    var xs = [W * 0.2, W * 0.5, W * 0.8];
-    var row = cell < 3 ? 0 : 1;
-    var col = cell % 3;
-    return { x: xs[col], y: ys[row], col: col, row: row, xLo: null, xHi: null, yLo: null, yHi: null };
+    var pad = r + 8;
+    var xLo = Math.max(W * rg.rect[0], pad);
+    var xHi = Math.min(W * rg.rect[1], W - pad);
+    var yLo = Math.max(H * rg.rect[2] + shift, hudBottom + 12 + r, pad);
+    var yHi = Math.min(H * rg.rect[3] + shift, H - safeBottom - 12 - r);
+    if (xHi < xLo) xHi = xLo;
+    if (yHi < yLo) yHi = yLo;
+    return { xLo: xLo, xHi: xHi, yLo: yLo, yHi: yHi };
   }
 
-  // Faint dashed hand guide zones (left / right) drawn behind the targets.
+  // Nominal 3 x 2 grid anchors over the random area — only for the debug helpers
+  // cells() / spawnAt(type, cell). The live spawn never uses these anchors.
+  function cellCount() { return 6; }
+  function cellColumn(cell) { return cell % 3; }
+  function cellAnchor(cell) {
+    var b = spawnBounds();
+    var col = cell % 3;
+    var row = Math.floor(cell / 3);
+    return {
+      x: b.xLo + (b.xHi - b.xLo) * ((col + 0.5) / 3),
+      y: b.yLo + (b.yHi - b.yLo) * ((row + 0.5) / 2),
+      xLo: b.xLo, xHi: b.xHi, yLo: b.yLo, yHi: b.yHi,
+      col: col, row: row
+    };
+  }
+
+  // Faint dashed hand reference zones (left / right) drawn behind the targets.
   function guideBoxes() {
     var rg = RANGES[rangeKey];
     if (!rg.guide) return [];
     var shift = heightShiftPx();
-    var y0 = H * rg.rows[0][0] + shift;
-    var y1 = H * rg.rows[rg.rows.length - 1][1] + shift;
+    var y0 = H * rg.rect[2] + shift;
+    var y1 = H * rg.rect[3] + shift;
     var rect = hud.getBoundingClientRect();
     var hudBottom = (state !== 'start' && rect.height > 0) ? rect.bottom : (cssPxVar('--sat-top') + 64);
     y0 = Math.max(y0, hudBottom + 4, 4);
     y1 = Math.min(y1, H - cssPxVar('--sat-bottom') - 4);
     var out = [];
-    for (var i = 0; i < rg.guideLanes.length; i++) {
-      var lane = rg.lanes[rg.guideLanes[i]];
-      out.push({ label: rg.labels[i], x0: W * lane[0], x1: W * lane[1], y0: y0, y1: y1 });
+    for (var i = 0; i < rg.guides.length; i++) {
+      out.push({ label: rg.labels[i], x0: W * rg.guides[i][0], x1: W * rg.guides[i][1], y0: y0, y1: y1 });
     }
     return out;
   }
 
+  // Truly random spawn anywhere in the free area — top / bottom / left / right /
+  // diagonal / centre — with no alternating-side rule. Only overlap with active
+  // targets and (softly) the exact previous spot are avoided.
   function findSpawnPosition() {
     var r = targetRadius();
-    var count = cellCount();
-    var cells = [];
-    for (var c = 0; c < count; c++) {
-      var a = cellAnchor(c);
-      var free = true;
+    var b = spawnBounds();
+    var overlap = r * SPAWN_OVERLAP;
+    var minJump = r * SPAWN_LAST_JUMP;
+    var fallback = null;
+    for (var attempt = 0; attempt < SPAWN_TRIES; attempt++) {
+      var x = b.xLo + Math.random() * (b.xHi - b.xLo);
+      var y = b.yLo + Math.random() * (b.yHi - b.yLo);
+      var ok = true;
       for (var i = 0; i < targets.length; i++) {
-        var t = targets[i];
-        if (Math.hypot(t.x - a.x, t.y - a.y) < r * 2.06) { free = false; break; }
+        var o = targets[i];
+        if (Math.hypot(o.x - x, o.y - y) < overlap) { ok = false; break; }
       }
-      if (free) cells.push(c);
-    }
-    if (!cells.length) return null;
-    for (var s = cells.length - 1; s > 0; s--) {
-      var j = Math.floor(Math.random() * (s + 1));
-      var tmp = cells[s]; cells[s] = cells[j]; cells[j] = tmp;
-    }
-    // Prefer alternating columns (left / right hand focus) instead of repeating the last side.
-    if (cells.length > 1 && lastCell >= 0) {
-      var lastCol = cellColumn(lastCell);
-      if (cellColumn(cells[0]) === lastCol) {
-        for (var d = 1; d < cells.length; d++) {
-          if (cellColumn(cells[d]) !== lastCol) {
-            var tmpAlt = cells[0]; cells[0] = cells[d]; cells[d] = tmpAlt;
-            break;
-          }
-        }
+      if (!ok) continue;
+      if (lastSpawnPos && Math.hypot(lastSpawnPos.x - x, lastSpawnPos.y - y) < minJump) {
+        if (!fallback) fallback = { x: x, y: y };
+        continue;
       }
+      lastSpawnPos = { x: x, y: y };
+      return { x: x, y: y };
     }
-    for (var k = 0; k < cells.length; k++) {
-      var cell = cells[k];
-      var an = cellAnchor(cell);
-      for (var attempt = 0; attempt < 4; attempt++) {
-        var jx = attempt === 3 ? 0 : (Math.random() * 2 - 1) * r * 0.10;
-        var jy = attempt === 3 ? 0 : (Math.random() * 2 - 1) * r * 0.20;
-        var x, y;
-        if (an.xLo != null) {
-          x = clamp(an.x + jx, Math.max(an.xLo, r + 8), Math.min(an.xHi, W - r - 8));
-          y = clamp(an.y + jy, an.yLo, an.yHi);
-        } else {
-          x = clamp(an.x + jx, r + 8, W - r - 8);
-          y = an.y + jy;
-        }
-        var ok = true;
-        for (var q = 0; q < targets.length; q++) {
-          var o = targets[q];
-          if (Math.hypot(o.x - x, o.y - y) < r * 2.02) { ok = false; break; }
-        }
-        if (ok) {
-          lastCell = cell;
-          return { x: x, y: y, cell: cell };
-        }
-      }
+    if (fallback) {
+      lastSpawnPos = { x: fallback.x, y: fallback.y };
+      return { x: fallback.x, y: fallback.y };
     }
     return null;
   }
@@ -1892,7 +1857,7 @@
     targets = []; particles = []; rings = []; floats = []; ripples = [];
     flash = { a: 0, color: '255,255,255' };
     shakeTime = 0; shakeDur = 0; shakeMag = 0;
-    spawnTimer = 0.35; lastBombAt = -99; lastCell = -1; punchCooldown = 0;
+    spawnTimer = 0.35; lastBombAt = -99; lastSpawnPos = null; punchCooldown = 0;
     hasPrev = false; globalRippleCd = 0;
     roundOldBest = bestScore; newRecord = false;
     countdownT = 0; countdownStep = -1; timeupT = 0;
@@ -2706,7 +2671,7 @@
         var v = btn.getAttribute('data-range');
         if (RANGES[v] && v !== rangeKey) {
           rangeKey = v;
-          lastCell = -1;
+          lastSpawnPos = null;
           syncSettingsUI();
           saveSettings();
           sfx.beep(660, 0.05);
@@ -2722,7 +2687,7 @@
         var v = btn.getAttribute('data-height');
         if (HEIGHTS[v] && v !== heightKey) {
           heightKey = v;
-          lastCell = -1;
+          lastSpawnPos = null;
           syncSettingsUI();
           saveSettings();
           sfx.beep(660, 0.05);
@@ -2735,7 +2700,7 @@
     ensureAudio();
     var idx = RANGE_ORDER.indexOf(rangeKey);
     rangeKey = RANGE_ORDER[(idx + 1) % RANGE_ORDER.length];
-    lastCell = -1;
+    lastSpawnPos = null;
     syncSettingsUI();
     saveSettings();
     sfx.beep(660, 0.05);
@@ -2744,7 +2709,7 @@
     ensureAudio();
     var idx = HEIGHT_ORDER.indexOf(heightKey);
     heightKey = HEIGHT_ORDER[(idx + 1) % HEIGHT_ORDER.length];
-    lastCell = -1;
+    lastSpawnPos = null;
     syncSettingsUI();
     saveSettings();
     sfx.beep(660, 0.05);
@@ -2868,6 +2833,10 @@
         return guideBoxes().map(function (b) {
           return { label: b.label, x0: Math.round(b.x0), x1: Math.round(b.x1), y0: Math.round(b.y0), y1: Math.round(b.y1) };
         });
+      },
+      bounds: function () {
+        var b = spawnBounds();
+        return { xLo: b.xLo, xHi: b.xHi, yLo: b.yLo, yHi: b.yHi, r: targetRadius() };
       },
       motionParams: function () {
         return {
